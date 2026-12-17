@@ -1,16 +1,17 @@
 {
-  "name": "server",
+  "name": "greenbasket-server",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "nodemon src/server.js",
-    "start": "node src/server.js",
-    "test": "node --test",
-    "check": "node --check src/server.js && node --check src/app.js"
-  },
+  "dev": "nodemon src/server.js",
+  "start": "node src/server.js",
+  "test": "node --test",
+  "check": "node --check src/server.js && node --check src/app.js",
+  "db:seed": "node src/seed/seed.js"
+},
   "keywords": [],
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
     "@google/genai": "^3.11.1",
     "bcryptjs": "^3.0.3",
@@ -32,5 +33,9 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "private": "true",
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

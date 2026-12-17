@@ -1,32 +1,53 @@
 
 import "dotenv/config";
-
+import mongoose from "mongoose";
 import app from "./app.js";
+import connectDB from "./config/db.js";
 
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = process.env.PORT || 5000;
 
-const server = app.listen(PORT, "0.0.0.0", () => {
-  console.log("-----------------------------------");
-  console.log("GreenBasket Backend Started");
-  console.log(`Port: ${PORT}`);
-  console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
-  console.log(`Health: http://localhost:${PORT}/api/v1/health`);
-  console.log("-----------------------------------");
-});
+let server;
 
-function shutdown(signal) {
-  console.log(`${signal} received. Closing server...`);
+const startServer = async () => {
+  try {
+    await connectDB();
 
-  server.close(() => {
-    console.log("Server closed successfully.");
-    process.exit(0);
-  });
-
-  setTimeout(() => {
-    console.error("Forced shutdown.");
+    server = app.listen(PORT, () => {
+      console.log(`GreenBasket server running on port ${PORT}`);
+      console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
+    });
+  } catch (error) {
+    console.error("Server startup failed:", error.message);
     process.exit(1);
-  }, 10000).unref();
-}
+  }
+};
+
+const shutdown = async (signal) => {
+  console.log(`${signal} received. Shutting down GreenBasket...`);
+
+  if (server) {
+    server.close(async () => {
+      try {
+        await mongoose.connection.close();
+        console.log("MongoDB connection closed.");
+        process.exit(0);
+      } catch (error) {
+        console.error("Shutdown error:", error.message);
+        process.exit(1);
+      }
+    });
+
+    setTimeout(() => {
+      console.error("Graceful shutdown timed out.");
+      process.exit(1);
+    }, 10000).unref();
+  } else {
+    await mongoose.connection.close();
+    process.exit(0);
+  }
+};
 
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+startServer();
