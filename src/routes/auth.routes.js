@@ -1,0 +1,33 @@
+
+import { Router } from "express";
+import {
+  register,
+  login,
+  googleLogin,
+  refresh,
+  logout,
+  getMe,
+} from "../controllers/auth.controller.js";
+import {
+  registerSchema,
+  loginSchema,
+  googleLoginSchema,
+} from "../validators/auth.validator.js";
+import validate from "../middlewares/validate.middleware.js";
+import { authenticate } from "../middlewares/auth.middleware.js";
+
+const router = Router();
+
+router.post("/register", validate(registerSchema), register);
+
+router.post("/login", validate(loginSchema), login);
+
+router.post("/google", validate(googleLoginSchema), googleLogin);
+
+router.post("/refresh", refresh);
+
+router.post("/logout", logout);
+
+router.get("/me", authenticate, getMe);
+
+export default router;

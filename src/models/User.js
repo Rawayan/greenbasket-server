@@ -25,6 +25,12 @@ const userSchema = new mongoose.Schema(
       select: false,
     },
 
+    refreshTokenHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+
     phone: {
       type: String,
       trim: true,

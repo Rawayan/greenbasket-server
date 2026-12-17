@@ -2,46 +2,36 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
-import rateLimit from "express-rate-limit";
+
+import authRoutes from "./routes/auth.routes.js";
+import protectedRoutes from "./routes/protected.routes.js";
 
 const app = express();
 
-const allowedOrigins = (
-  process.env.CLIENT_URL || "http://localhost:5173"
-)
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
-app.disable("x-powered-by");
+  .map((origin) => origin.trim());
 
 app.use(helmet());
 
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow requests without an Origin header, such as health checks.
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
 
-      return callback(new Error("Origin not allowed by CORS"));
+      return callback(new Error("Origin is not allowed by CORS."));
     },
     credentials: true,
   })
 );
 
-app.use(express.json({ limit: "1mb" }));
-
-app.use(
-  express.urlencoded({
-    extended: true,
-    limit: "1mb",
-  })
-);
-
+app.use(express.json({ limit: "10kb" }));
+app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 app.use(cookieParser());
 
 if (process.env.NODE_ENV !== "production") {
@@ -59,19 +49,29 @@ const apiLimiter = rateLimit({
   },
 });
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many authentication attempts. Please try again later.",
+  },
+});
+
 app.use("/api/v1", apiLimiter);
 
-// Initial health check endpoint.
 app.get("/api/v1/health", (req, res) => {
   res.status(200).json({
     success: true,
-    message: "GreenBasket API is running.",
-    environment: process.env.NODE_ENV || "development",
-    timestamp: new Date().toISOString(),
+    message: "GreenBasket API is running",
   });
 });
 
-// Unknown routes.
+app.use("/api/v1/auth", authLimiter, authRoutes);
+app.use("/api/v1/protected", protectedRoutes);
+
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -79,22 +79,45 @@ app.use((req, res) => {
   });
 });
 
-// Central error handler.
-app.use((err, req, res, next) => {
+app.use((error, req, res, next) => {
   if (res.headersSent) {
-    return next(err);
+    return next(error);
   }
 
-  console.error(err);
+  if (error.message === "Origin is not allowed by CORS.") {
+    return res.status(403).json({
+      success: false,
+      message: error.message,
+    });
+  }
 
-  const statusCode = err.statusCode || err.status || 500;
+  if (error.name === "ValidationError") {
+    return res.status(400).json({
+      success: false,
+      message: "Database validation failed.",
+      errors: Object.values(error.errors).map((item) => item.message),
+    });
+  }
+
+  if (error.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: "A record with this value already exists.",
+    });
+  }
+
+  const statusCode = error.statusCode || 500;
+
+  if (statusCode >= 500) {
+    console.error(error);
+  }
 
   res.status(statusCode).json({
     success: false,
     message:
       statusCode >= 500
         ? "Internal server error."
-        : err.message || "Request failed.",
+        : error.message,
   });
 });
 
