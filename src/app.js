@@ -11,6 +11,7 @@ import cartRoutes from "./routes/cart.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import analyticsRoutes from "./routes/analytics.routes.js";
 import assistantRoutes from "./routes/assistant.routes.js";
+import userRoutes from "./routes/user.routes.js";
 
 import corsMiddleware from "./config/cors.js";
 
@@ -85,6 +86,8 @@ app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
 
 app.use("/api/v1/assistant", assistantRoutes);
+
+app.use("/api/v1/users", userRoutes);
 
 
 // Store management
