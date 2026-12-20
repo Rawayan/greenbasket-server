@@ -1,15 +1,20 @@
 
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { OAuth2Client } from "google-auth-library";
+
 import User from "../models/User.js";
 import AppError from "../utils/AppError.js";
 import asyncHandler from "../utils/asyncHandler.js";
+
 import {
   createAccessToken,
   createRefreshToken,
   hashToken,
   verifyRefreshToken,
 } from "../utils/token.js";
+
+import { sendPasswordResetEmail } from "../services/email.service.js";
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -41,6 +46,7 @@ const publicUser = (user) => ({
   role: user.role,
   authProvider: user.authProvider,
   isEmailVerified: user.isEmailVerified,
+  isActive: user.isActive,
 });
 
 const issueTokens = async (user, res) => {
@@ -61,38 +67,65 @@ const issueTokens = async (user, res) => {
   return accessToken;
 };
 
+// 5.1 User Registration
 export const register = asyncHandler(async (req, res) => {
-  const { name, email, password, phone } = req.validatedBody;
+  const {
+    name,
+    email,
+    password,
+    phone,
+    photoURL,
+    role,
+  } = req.validatedBody;
 
   const existingUser = await User.findOne({ email });
 
   if (existingUser) {
-    throw new AppError("An account with this email already exists.", 409);
+    throw new AppError(
+      "An account with this email already exists.",
+      409
+    );
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
+
+  const isManager = role === "manager";
 
   const user = await User.create({
     name,
     email,
     passwordHash,
     phone,
-    role: "customer",
+    avatar: photoURL || "",
+    role,
     authProvider: "local",
+
+    // Managers require Admin activation before login.
+    isActive: !isManager,
   });
 
-  const accessToken = await issueTokens(user, res);
+  // Customer accounts can start a session immediately.
+  // Manager accounts wait for Admin activation.
+  let accessToken = null;
+
+  if (!isManager) {
+    accessToken = await issueTokens(user, res);
+  }
 
   res.status(201).json({
     success: true,
-    message: "Registration successful.",
+    message: isManager
+      ? "Manager registration submitted. Your account requires Admin activation."
+      : "Registration successful.",
+
     data: {
       user: publicUser(user),
-      accessToken,
+      ...(accessToken ? { accessToken } : {}),
     },
   });
 });
 
+// 5.2 User Login
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.validatedBody;
 
@@ -112,7 +145,10 @@ export const login = asyncHandler(async (req, res) => {
   }
 
   if (!user.isActive) {
-    throw new AppError("Your account is inactive.", 403);
+    throw new AppError(
+      "Your account is inactive or awaiting Admin approval.",
+      403
+    );
   }
 
   const accessToken = await issueTokens(user, res);
@@ -127,11 +163,15 @@ export const login = asyncHandler(async (req, res) => {
   });
 });
 
+// 5.6 Google Authentication
 export const googleLogin = asyncHandler(async (req, res) => {
   const { credential } = req.validatedBody;
 
   if (!process.env.GOOGLE_CLIENT_ID) {
-    throw new AppError("Google authentication is not configured.", 503);
+    throw new AppError(
+      "Google authentication is not configured.",
+      503
+    );
   }
 
   let ticket;
@@ -147,8 +187,16 @@ export const googleLogin = asyncHandler(async (req, res) => {
 
   const payload = ticket.getPayload();
 
-  if (!payload || !payload.sub || !payload.email || !payload.email_verified) {
-    throw new AppError("Google account verification failed.", 401);
+  if (
+    !payload ||
+    !payload.sub ||
+    !payload.email ||
+    !payload.email_verified
+  ) {
+    throw new AppError(
+      "Google account verification failed.",
+      401
+    );
   }
 
   const email = payload.email.toLowerCase();
@@ -166,7 +214,10 @@ export const googleLogin = asyncHandler(async (req, res) => {
     }
 
     if (user.googleId && user.googleId !== payload.sub) {
-      throw new AppError("Google account does not match.", 409);
+      throw new AppError(
+        "Google account does not match.",
+        409
+      );
     }
 
     if (!user.googleId) {
@@ -196,6 +247,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
       avatar: payload.picture || "",
       isEmailVerified: true,
       role: "customer",
+      isActive: true,
     });
   }
 
@@ -211,6 +263,93 @@ export const googleLogin = asyncHandler(async (req, res) => {
   });
 });
 
+// 5.7 Forgot Password
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.validatedBody;
+
+  const user = await User.findOne({
+    email,
+    authProvider: "local",
+  });
+
+  // Do not reveal whether an email address is registered.
+  if (user && user.isActive) {
+    const resetToken = crypto.randomBytes(32).toString("hex");
+
+    user.passwordResetTokenHash = hashToken(resetToken);
+    user.passwordResetExpiresAt = new Date(
+      Date.now() + 15 * 60 * 1000
+    );
+
+    await user.save();
+
+    const configuredClientUrl = (
+      process.env.CLIENT_URL || "http://localhost:5173"
+    )
+      .split(",")[0]
+      .trim()
+      .replace(/\/$/, "");
+
+    const resetUrl =
+      `${configuredClientUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
+
+    try {
+      await sendPasswordResetEmail({
+        email: user.email,
+        name: user.name,
+        resetUrl,
+      });
+    } catch (error) {
+      // Do not expose account existence or reset tokens in API responses.
+      console.error(
+        "[PASSWORD RESET EMAIL ERROR]",
+        error.message
+      );
+    }
+  }
+
+  res.status(200).json({
+    success: true,
+    message:
+      "If an eligible account exists for this email, password reset instructions will be sent.",
+  });
+});
+
+// 5.7 Reset Password
+export const resetPassword = asyncHandler(async (req, res) => {
+  const { token, password } = req.validatedBody;
+
+  const user = await User.findOne({
+    passwordResetTokenHash: hashToken(token),
+    passwordResetExpiresAt: {
+      $gt: new Date(),
+    },
+  }).select("+passwordHash");
+
+  if (!user) {
+    throw new AppError(
+      "Invalid or expired password reset link.",
+      400
+    );
+  }
+
+  user.passwordHash = await bcrypt.hash(password, 12);
+
+  // Invalidate existing sessions and the reset token.
+  user.refreshTokenHash = null;
+  user.passwordResetTokenHash = null;
+  user.passwordResetExpiresAt = null;
+
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    message:
+      "Password reset successful. Please log in with your new password.",
+  });
+});
+
+// Existing refresh-token rotation
 export const refresh = asyncHandler(async (req, res) => {
   const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
 
@@ -224,7 +363,10 @@ export const refresh = asyncHandler(async (req, res) => {
     payload = verifyRefreshToken(refreshToken);
   } catch {
     clearRefreshCookie(res);
-    throw new AppError("Invalid or expired refresh token.", 401);
+    throw new AppError(
+      "Invalid or expired refresh token.",
+      401
+    );
   }
 
   if (payload.type !== "refresh" || !payload.sub) {
@@ -263,6 +405,7 @@ export const refresh = asyncHandler(async (req, res) => {
   });
 });
 
+// Existing logout
 export const logout = asyncHandler(async (req, res) => {
   const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
 
@@ -275,7 +418,10 @@ export const logout = asyncHandler(async (req, res) => {
           "+refreshTokenHash"
         );
 
-        if (user && user.refreshTokenHash === hashToken(refreshToken)) {
+        if (
+          user &&
+          user.refreshTokenHash === hashToken(refreshToken)
+        ) {
           user.refreshTokenHash = null;
           await user.save();
         }
@@ -293,6 +439,7 @@ export const logout = asyncHandler(async (req, res) => {
   });
 });
 
+// Existing authenticated profile endpoint
 export const getMe = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
