@@ -5,6 +5,9 @@ import rateLimit from "express-rate-limit";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
 
+
+import productRoutes from "./routes/product.routes.js";
+
 import corsMiddleware from "./config/cors.js";
 
 import authRoutes from "./routes/auth.routes.js";
@@ -67,6 +70,9 @@ app.get("/api/v1/health", (req, res) => {
 
 // Authentication
 app.use("/api/v1/auth", authLimiter, authRoutes);
+
+
+app.use("/api/v1/products", productRoutes);
 
 // Store management
 app.use("/api/v1/stores", storeRoutes);

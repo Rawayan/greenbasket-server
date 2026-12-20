@@ -54,12 +54,19 @@ const productSchema = new mongoose.Schema(
       type: Number,
       default: null,
       min: 0,
+      validate: {
+        validator(value) {
+          return value === null || value > this.price;
+        },
+        message: "Compare-at price must be greater than the selling price.",
+      },
     },
 
     unit: {
       type: String,
       default: "piece",
       trim: true,
+      maxlength: 40,
     },
 
     images: {
@@ -82,12 +89,17 @@ const productSchema = new mongoose.Schema(
       type: Number,
       default: 5,
       min: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: "Low stock threshold must be a whole number.",
+      },
     },
 
     brand: {
       type: String,
       default: "",
       trim: true,
+      maxlength: 100,
     },
 
     isFeatured: {
@@ -103,12 +115,29 @@ const productSchema = new mongoose.Schema(
   {
     timestamps: true,
     versionKey: false,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
   }
 );
+
+productSchema.virtual("isAvailable").get(function () {
+  return this.isActive && this.stock > 0;
+});
+
+productSchema.virtual("discountPercentage").get(function () {
+  if (!this.compareAtPrice || this.compareAtPrice <= this.price) {
+    return 0;
+  }
+
+  return Math.round(
+    ((this.compareAtPrice - this.price) / this.compareAtPrice) * 100
+  );
+});
 
 productSchema.index({ store: 1, sku: 1 }, { unique: true });
 productSchema.index({ store: 1, slug: 1 }, { unique: true });
 productSchema.index({ category: 1, isActive: 1 });
+productSchema.index({ store: 1, isActive: 1, stock: 1 });
 productSchema.index({ name: "text", description: "text", brand: "text" });
 productSchema.index({ price: 1 });
 productSchema.index({ createdAt: -1 });
