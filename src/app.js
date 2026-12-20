@@ -9,6 +9,7 @@ import morgan from "morgan";
 import productRoutes from "./routes/product.routes.js";
 import cartRoutes from "./routes/cart.routes.js";
 import orderRoutes from "./routes/order.routes.js";
+import analyticsRoutes from "./routes/analytics.routes.js";
 
 import corsMiddleware from "./config/cors.js";
 
@@ -79,6 +80,8 @@ app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/cart", cartRoutes);
 
 app.use("/api/v1/orders", orderRoutes);
+
+app.use("/api/v1/analytics", analyticsRoutes);
 
 // Store management
 app.use("/api/v1/stores", storeRoutes);
