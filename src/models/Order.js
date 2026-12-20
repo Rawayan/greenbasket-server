@@ -8,54 +8,46 @@ const orderItemSchema = new mongoose.Schema(
       ref: "Product",
       default: null,
     },
-
     productName: {
       type: String,
       required: true,
+      trim: true,
     },
-
     productImage: {
       type: String,
       default: "",
     },
-
     store: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Store",
       required: true,
     },
-
     sku: {
       type: String,
       default: "",
     },
-
     unit: {
       type: String,
       default: "piece",
     },
-
     quantity: {
       type: Number,
       required: true,
       min: 1,
+      validate: Number.isInteger,
     },
-
     unitPrice: {
       type: Number,
       required: true,
       min: 0,
     },
-
     subtotal: {
       type: Number,
       required: true,
       min: 0,
     },
   },
-  {
-    _id: false,
-  }
+  { _id: false }
 );
 
 const orderSchema = new mongoose.Schema(
@@ -66,14 +58,12 @@ const orderSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
-
     customer: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
       index: true,
     },
-
     items: {
       type: [orderItemSchema],
       required: true,
@@ -82,42 +72,36 @@ const orderSchema = new mongoose.Schema(
         message: "An order must contain at least one item.",
       },
     },
-
     shippingAddress: {
-      recipientName: { type: String, required: true },
-      phone: { type: String, required: true },
-      street: { type: String, required: true },
-      city: { type: String, required: true },
-      district: { type: String, required: true },
+      recipientName: { type: String, required: true, trim: true },
+      phone: { type: String, required: true, trim: true },
+      street: { type: String, required: true, trim: true },
+      city: { type: String, required: true, trim: true },
+      district: { type: String, required: true, trim: true },
       postalCode: { type: String, default: "" },
       deliveryInstructions: { type: String, default: "" },
     },
-
     subtotal: {
       type: Number,
       required: true,
       min: 0,
     },
-
     deliveryFee: {
       type: Number,
       required: true,
       min: 0,
       default: 0,
     },
-
     discount: {
       type: Number,
       default: 0,
       min: 0,
     },
-
     totalAmount: {
       type: Number,
       required: true,
       min: 0,
     },
-
     status: {
       type: String,
       enum: [
@@ -130,18 +114,25 @@ const orderSchema = new mongoose.Schema(
       ],
       default: "pending",
     },
-
     paymentStatus: {
       type: String,
       enum: ["unpaid", "pending", "paid", "failed", "refunded"],
       default: "unpaid",
     },
-
     notes: {
       type: String,
       default: "",
     },
-
+    cancellationReason: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
     deliveredAt: {
       type: Date,
       default: null,
@@ -156,6 +147,7 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ "items.store": 1, createdAt: -1 });
 
 const Order = mongoose.model("Order", orderSchema);
 
