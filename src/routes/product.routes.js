@@ -14,21 +14,23 @@ import {
 
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/authorize.middleware.js";
-import { validate } from "../middlewares/validate.middleware.js";
+import validate from "../middlewares/validate.middleware.js";
+
 import {
   createProductSchema,
   updateProductSchema,
 } from "../validators/product.validator.js";
+
 import {
   uploadProductImages,
 } from "../middlewares/product-upload.middleware.js";
 
 const router = express.Router();
 
-// Public routes
+// Public: advanced search, filters, sorting, and pagination
 router.get("/", getProducts);
 
-// Manager's own products
+// Manager: view products belonging to assigned store
 router.get(
   "/mine",
   authenticate,
@@ -54,7 +56,7 @@ router.post(
   uploadProductImagesController
 );
 
-// Remove a product image
+// Remove product image
 router.delete(
   "/:productId/images",
   authenticate,
@@ -79,7 +81,7 @@ router.delete(
   deleteProduct
 );
 
-// Public product details — keep after the specific routes above
+// Public: product details
 router.get("/:productId", getProductById);
 
 export default router;

@@ -22,10 +22,7 @@ const getManagerStore = async (managerId) => {
   });
 
   if (!store) {
-    throw new AppError(
-      "You do not have an active assigned store.",
-      403
-    );
+    throw new AppError("You do not have an active assigned store.", 403);
   }
 
   return store;
@@ -60,9 +57,7 @@ const ensureProductAccess = async (product, user) => {
     throw new AppError("Product not found.", 404);
   }
 
-  if (user.role === "admin") {
-    return;
-  }
+  if (user.role === "admin") return;
 
   if (user.role !== "manager") {
     throw new AppError("You do not have permission.", 403);
@@ -110,6 +105,216 @@ const uploadBufferToCloudinary = (buffer) =>
 
     stream.end(buffer);
   });
+
+const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parseOptionalNumber = (value, fieldName) => {
+  if (value === undefined || value === "") return undefined;
+
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new AppError(`${fieldName} must be a valid non-negative number.`, 400);
+  }
+
+  return parsed;
+};
+
+const isValidObjectId = (value) =>
+  /^[a-f\d]{24}$/i.test(value);
+
+/**
+ * 8.1–8.7
+ * GET /api/v1/products
+ *
+ * Search, filtering, sorting, and pagination.
+ * Public route.
+ */
+export const getProducts = asyncHandler(async (req, res) => {
+  const {
+    search,
+    category,
+    store,
+    minPrice,
+    maxPrice,
+    availability,
+    available,
+    sort = "newest",
+  } = req.query;
+
+  // Pagination
+  const page = Number.parseInt(req.query.page || "1", 10);
+  const limit = Number.parseInt(req.query.limit || "12", 10);
+
+  if (!Number.isInteger(page) || page < 1) {
+    throw new AppError("Page must be a positive integer.", 400);
+  }
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new AppError("Limit must be between 1 and 100.", 400);
+  }
+
+  // Search by product name, description, or brand.
+  const filter = {
+    isActive: true,
+  };
+
+  if (search && search.trim()) {
+    const searchRegex = new RegExp(escapeRegex(search.trim()), "i");
+
+    filter.$or = [
+      { name: searchRegex },
+      { description: searchRegex },
+      { brand: searchRegex },
+    ];
+  }
+
+  // Category filter
+  if (category) {
+    if (!isValidObjectId(category)) {
+      throw new AppError("Invalid category ID.", 400);
+    }
+
+    const activeCategory = await Category.findOne({
+      _id: category,
+      isActive: true,
+    }).select("_id");
+
+    if (!activeCategory) {
+      throw new AppError("Active category not found.", 404);
+    }
+
+    filter.category = activeCategory._id;
+  }
+
+  // Only show products from active stores.
+  const activeStoreIds = await Store.find({
+    status: "active",
+    isActive: true,
+  }).distinct("_id");
+
+  filter.store = { $in: activeStoreIds };
+
+  // Store filter
+  if (store) {
+    if (!isValidObjectId(store)) {
+      throw new AppError("Invalid store ID.", 400);
+    }
+
+    const selectedStoreIsActive = activeStoreIds.some(
+      (id) => id.toString() === store
+    );
+
+    filter.store = selectedStoreIsActive
+      ? { $in: [store] }
+      : { $in: [] };
+  }
+
+  // Price range filter
+  const minimumPrice = parseOptionalNumber(minPrice, "Minimum price");
+  const maximumPrice = parseOptionalNumber(maxPrice, "Maximum price");
+
+  if (
+    minimumPrice !== undefined &&
+    maximumPrice !== undefined &&
+    minimumPrice > maximumPrice
+  ) {
+    throw new AppError(
+      "Minimum price cannot be greater than maximum price.",
+      400
+    );
+  }
+
+  if (minimumPrice !== undefined || maximumPrice !== undefined) {
+    filter.price = {};
+
+    if (minimumPrice !== undefined) {
+      filter.price.$gte = minimumPrice;
+    }
+
+    if (maximumPrice !== undefined) {
+      filter.price.$lte = maximumPrice;
+    }
+  }
+
+  // Availability filter
+  const selectedAvailability =
+    availability ??
+    (available === "true"
+      ? "in-stock"
+      : available === "false"
+        ? "out-of-stock"
+        : "all");
+
+  if (!["all", "in-stock", "out-of-stock"].includes(selectedAvailability)) {
+    throw new AppError(
+      "Availability must be all, in-stock, or out-of-stock.",
+      400
+    );
+  }
+
+  if (selectedAvailability === "in-stock") {
+    filter.stock = { $gt: 0 };
+  } else if (selectedAvailability === "out-of-stock") {
+    filter.stock = 0;
+  }
+
+  // Sorting: allow only predefined fields.
+  const sortOptions = {
+    newest: { createdAt: -1 },
+    oldest: { createdAt: 1 },
+    price_asc: { price: 1 },
+    price_desc: { price: -1 },
+    name_asc: { name: 1 },
+    name_desc: { name: -1 },
+  };
+
+  if (!Object.prototype.hasOwnProperty.call(sortOptions, sort)) {
+    throw new AppError(
+      "Invalid sort option. Use newest, oldest, price_asc, price_desc, name_asc, or name_desc.",
+      400
+    );
+  }
+
+  const skip = (page - 1) * limit;
+
+  // Total count and paginated product query.
+  const [totalProducts, products] = await Promise.all([
+    Product.countDocuments(filter),
+    populateProduct(
+      Product.find(filter)
+        .sort(sortOptions[sort])
+        .skip(skip)
+        .limit(limit)
+    ),
+  ]);
+
+  const totalPages = Math.ceil(totalProducts / limit);
+
+  res.status(200).json({
+    success: true,
+    count: products.length,
+    pagination: {
+      totalProducts,
+      totalPages,
+      currentPage: page,
+      limit,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    },
+    filters: {
+      search: search?.trim() || null,
+      category: category || null,
+      store: store || null,
+      minPrice: minimumPrice ?? null,
+      maxPrice: maximumPrice ?? null,
+      availability: selectedAvailability,
+      sort,
+    },
+    data: { products },
+  });
+});
 
 /**
  * POST /api/v1/products
@@ -179,48 +384,6 @@ export const createProduct = asyncHandler(async (req, res) => {
 });
 
 /**
- * GET /api/v1/products
- * Public product listing with basic category filtering.
- */
-export const getProducts = asyncHandler(async (req, res) => {
-  const filter = { isActive: true };
-
-  if (req.query.category) {
-    if (!/^[a-f\d]{24}$/i.test(req.query.category)) {
-      throw new AppError("Invalid category ID.", 400);
-    }
-
-    filter.category = req.query.category;
-  }
-
-  if (req.query.store) {
-    if (!/^[a-f\d]{24}$/i.test(req.query.store)) {
-      throw new AppError("Invalid store ID.", 400);
-    }
-
-    filter.store = req.query.store;
-  }
-
-  if (req.query.available === "true") {
-    filter.stock = { $gt: 0 };
-  }
-
-  if (req.query.available === "false") {
-    filter.stock = 0;
-  }
-
-  const products = await populateProduct(
-    Product.find(filter).sort({ createdAt: -1 })
-  );
-
-  res.status(200).json({
-    success: true,
-    count: products.length,
-    data: { products },
-  });
-});
-
-/**
  * GET /api/v1/products/mine
  * Store Manager
  */
@@ -243,6 +406,10 @@ export const getMyProducts = asyncHandler(async (req, res) => {
  * Public
  */
 export const getProductById = asyncHandler(async (req, res) => {
+  if (!isValidObjectId(req.params.productId)) {
+    throw new AppError("Invalid product ID.", 400);
+  }
+
   const product = await populateProduct(
     Product.findOne({
       _id: req.params.productId,
@@ -339,8 +506,6 @@ export const updateProduct = asyncHandler(async (req, res) => {
 /**
  * DELETE /api/v1/products/:productId
  * Admin and assigned Store Manager
- *
- * Soft deletion preserves historical order references.
  */
 export const deleteProduct = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.productId);
@@ -410,8 +575,6 @@ export const uploadProductImagesController = asyncHandler(
 /**
  * DELETE /api/v1/products/:productId/images
  * Admin and assigned Store Manager
- *
- * Removes an image URL from the product.
  */
 export const removeProductImage = asyncHandler(async (req, res) => {
   const { imageUrl } = req.body;
