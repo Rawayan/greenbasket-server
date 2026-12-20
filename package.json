@@ -1,17 +1,21 @@
+
 {
   "name": "greenbasket-server",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-  "dev": "nodemon src/server.js",
-  "start": "node src/server.js",
-  "test": "node --test",
-  "check": "node --check src/server.js && node --check src/app.js",
-  "db:seed": "node src/seed/seed.js"
-},
-  "keywords": [],
+  "description": "GreenBasket Smart Grocery Marketplace Backend",
+  "main": "src/server.js",
   "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/config/cors.js && node --check src/middlewares/error.middleware.js && node --check src/middlewares/not-found.middleware.js && node --check src/middlewares/validate.middleware.js",
+    "db:seed": "node src/seed/seed.js"
+  },
   "dependencies": {
     "@google/genai": "^3.11.1",
     "bcryptjs": "^3.0.3",
@@ -33,9 +37,5 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
-  },
-  "private": "true",
-  "engines": {
-    "node": ">=22.12.0"
   }
 }

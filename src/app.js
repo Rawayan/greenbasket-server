@@ -1,43 +1,45 @@
 
 import express from "express";
-import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
 
+import corsMiddleware from "./config/cors.js";
+
 import authRoutes from "./routes/auth.routes.js";
 import protectedRoutes from "./routes/protected.routes.js";
 
+import notFound from "./middlewares/not-found.middleware.js";
+import errorHandler from "./middlewares/error.middleware.js";
+
 const app = express();
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
-  .split(",")
-  .map((origin) => origin.trim());
+// Trust proxy should only be enabled when deployed behind a trusted
+// reverse proxy. Configure it explicitly in production if required.
+if (process.env.TRUST_PROXY === "true") {
+  app.set("trust proxy", 1);
+}
 
+// Security headers
 app.use(helmet());
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
+// CORS must be registered before API routes.
+app.use(corsMiddleware);
 
-      return callback(new Error("Origin is not allowed by CORS."));
-    },
-    credentials: true,
-  })
-);
-
+// Request body parsing
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
+
+// HTTP-only refresh-token cookie support
 app.use(cookieParser());
 
+// Request logging during development
 if (process.env.NODE_ENV !== "production") {
   app.use(morgan("dev"));
 }
 
+// General API rate limiter
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -49,6 +51,7 @@ const apiLimiter = rateLimit({
   },
 });
 
+// Stricter authentication rate limiter
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
@@ -60,65 +63,28 @@ const authLimiter = rateLimit({
   },
 });
 
+// General API protection
 app.use("/api/v1", apiLimiter);
 
+// Health check
 app.get("/api/v1/health", (req, res) => {
   res.status(200).json({
     success: true,
     message: "GreenBasket API is running",
+    environment: process.env.NODE_ENV || "development",
   });
 });
 
+// Authentication routes
 app.use("/api/v1/auth", authLimiter, authRoutes);
+
+// Protected test routes
 app.use("/api/v1/protected", protectedRoutes);
 
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`,
-  });
-});
+// Handle unknown routes
+app.use(notFound);
 
-app.use((error, req, res, next) => {
-  if (res.headersSent) {
-    return next(error);
-  }
-
-  if (error.message === "Origin is not allowed by CORS.") {
-    return res.status(403).json({
-      success: false,
-      message: error.message,
-    });
-  }
-
-  if (error.name === "ValidationError") {
-    return res.status(400).json({
-      success: false,
-      message: "Database validation failed.",
-      errors: Object.values(error.errors).map((item) => item.message),
-    });
-  }
-
-  if (error.code === 11000) {
-    return res.status(409).json({
-      success: false,
-      message: "A record with this value already exists.",
-    });
-  }
-
-  const statusCode = error.statusCode || 500;
-
-  if (statusCode >= 500) {
-    console.error(error);
-  }
-
-  res.status(statusCode).json({
-    success: false,
-    message:
-      statusCode >= 500
-        ? "Internal server error."
-        : error.message,
-  });
-});
+// Centralized error handler must always be last.
+app.use(errorHandler);
 
 export default app;

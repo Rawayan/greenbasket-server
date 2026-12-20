@@ -1,9 +1,11 @@
 
 import AppError from "../utils/AppError.js";
 
-const validate = (schema) => {
+const validate = (schema, source = "body") => {
   return (req, res, next) => {
-    const result = schema.safeParse(req.body);
+    const input = req[source];
+
+    const result = schema.safeParse(input);
 
     if (!result.success) {
       const errors = result.error.issues.map((issue) => ({
@@ -11,12 +13,15 @@ const validate = (schema) => {
         message: issue.message,
       }));
 
-      return next(
-        new AppError("Validation failed.", 400)
-      );
+      const error = new AppError("Request validation failed.", 400);
+
+      error.details = errors;
+
+      return next(error);
     }
 
     req.validatedBody = result.data;
+
     next();
   };
 };
