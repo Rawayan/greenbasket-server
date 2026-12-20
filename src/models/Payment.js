@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 const paymentSchema = new mongoose.Schema(
@@ -14,11 +13,13 @@ const paymentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      index: true,
     },
 
     provider: {
       type: String,
-      enum: ["sslcommerz", "stripe"],
+      enum: ["stripe"],
+      default: "stripe",
       required: true,
     },
 
@@ -31,6 +32,7 @@ const paymentSchema = new mongoose.Schema(
     gatewaySessionId: {
       type: String,
       default: "",
+      index: true,
     },
 
     amount: {
@@ -47,7 +49,13 @@ const paymentSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["initiated", "pending", "completed", "failed", "refunded"],
+      enum: [
+        "initiated",
+        "pending",
+        "completed",
+        "failed",
+        "refunded",
+      ],
       default: "initiated",
     },
 
