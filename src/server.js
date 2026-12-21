@@ -1,8 +1,16 @@
-
 import "dotenv/config";
+import dns from "node:dns";
 import mongoose from "mongoose";
 import app from "./app.js";
 import connectDB from "./config/db.js";
+
+// Use reliable DNS resolvers for MongoDB SRV records.
+try {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+  console.log("Node.js DNS configured: Google DNS + Cloudflare DNS");
+} catch (error) {
+  console.error("DNS configuration failed:", error.message);
+}
 
 const PORT = process.env.PORT || 5000;
 

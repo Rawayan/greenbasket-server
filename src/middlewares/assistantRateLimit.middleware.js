@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import AppError from "../utils/AppError.js";
 
 const windowMs = Number(
@@ -22,7 +22,11 @@ export const assistantRateLimiter = rateLimit({
   keyGenerator: (req) => {
     const userId = req.user?._id || req.user?.id;
 
-    return userId ? `user:${userId}` : req.ip;
+    if (userId) {
+      return `user:${userId}`;
+    }
+
+    return ipKeyGenerator(req.ip);
   },
 
   handler: (req, res, next) => {
