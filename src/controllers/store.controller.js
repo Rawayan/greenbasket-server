@@ -77,6 +77,23 @@ export const createStore = asyncHandler(async (req, res) => {
   });
 });
 
+// Public read-only store summaries for product filters
+export const getPublicStores = asyncHandler(async (req, res) => {
+  const stores = await Store.find({
+    isActive: true,
+    status: "active",
+  })
+    .select("name slug logo")
+    .sort({ name: 1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    message: "Public stores retrieved successfully.",
+    data: { stores },
+  });
+});
+
 // 6.2 Get all stores (Admin)
 export const getAllStores = asyncHandler(async (req, res) => {
   const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);

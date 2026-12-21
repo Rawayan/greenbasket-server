@@ -57,6 +57,17 @@ const getManagerStore = async (managerId) => {
   return store;
 };
 
+const ORDER_STATUSES = [
+  "pending",
+  "confirmed",
+  "processing",
+  "ready_for_delivery",
+  "out_for_delivery",
+  "shipped",
+  "delivered",
+  "cancelled",
+];
+
 const orderPopulate = [
   {
     path: "customer",
@@ -263,16 +274,7 @@ export const getStoreOrders = asyncHandler(async (req, res) => {
   };
 
   if (req.query.status) {
-    const allowedStatuses = [
-      "pending",
-      "confirmed",
-      "processing",
-      "shipped",
-      "delivered",
-      "cancelled",
-    ];
-
-    if (!allowedStatuses.includes(req.query.status)) {
+    if (!ORDER_STATUSES.includes(req.query.status)) {
       throw new AppError("Invalid order status filter.", 400);
     }
 
@@ -382,11 +384,20 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   }
 
   const allowedTransitions = {
-    pending: ["confirmed"],
-    confirmed: ["processing"],
-    processing: ["shipped"],
+    pending: ["confirmed", "cancelled"],
+    confirmed: ["processing", "ready_for_delivery", "cancelled"],
+    processing: ["ready_for_delivery", "out_for_delivery", "shipped"],
+    ready_for_delivery: ["out_for_delivery", "delivered", "shipped"],
+    out_for_delivery: ["delivered"],
     shipped: ["delivered"],
   };
+
+  if (status === "cancelled" && order.paymentStatus === "paid") {
+    throw new AppError(
+      "Paid orders cannot be cancelled from the manager panel. Please process a refund flow.",
+      400
+    );
+  }
 
   if (!allowedTransitions[order.status]?.includes(status)) {
     throw new AppError(
@@ -399,6 +410,13 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
 
   if (status === "delivered") {
     order.deliveredAt = new Date();
+  }
+
+  if (status === "cancelled") {
+    order.cancelledAt = new Date();
+    if (!order.cancellationReason) {
+      order.cancellationReason = "Cancelled by store manager.";
+    }
   }
 
   await order.save();

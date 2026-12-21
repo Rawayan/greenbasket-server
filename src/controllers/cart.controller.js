@@ -2,6 +2,7 @@
 import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
 import Store from "../models/Store.js";
+import "../models/Category.js";
 import AppError from "../utils/AppError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 
@@ -42,7 +43,13 @@ const getOrCreateCart = async (userId) => {
   } catch (error) {
     // Handle simultaneous first-time cart creation.
     if (error.code === 11000) {
-      return Cart.findOne({ user: userId });
+      const existingCart = await Cart.findOne({ user: userId });
+
+      if (existingCart) {
+        return existingCart;
+      }
+
+      throw error;
     }
 
     throw error;
@@ -107,11 +114,15 @@ const buildCartResponse = async (cart) => {
     productPopulate
   );
 
+  if (!populatedCart) {
+    throw new AppError("Cart not found.", 404);
+  }
+
   const items = [];
   let subtotal = 0;
   let totalItems = 0;
 
-  for (const item of populatedCart.items) {
+  for (const item of populatedCart.items || []) {
     const product = item.product;
 
     const storeIsActive =
@@ -180,7 +191,7 @@ export const addCartItem = asyncHandler(async (req, res) => {
   const cart = await getOrCreateCart(req.user._id);
 
   const existingItem = cart.items.find(
-    (item) => item.product.toString() === productId
+    (item) => item.product?.toString() === productId
   );
 
   const newQuantity = existingItem
@@ -239,7 +250,7 @@ export const updateCartItem = asyncHandler(async (req, res) => {
   }
 
   const item = cart.items.find(
-    (cartItem) => cartItem.product.toString() === productId
+    (cartItem) => cartItem.product?.toString() === productId
   );
 
   if (!item) {
@@ -277,7 +288,7 @@ export const removeCartItem = asyncHandler(async (req, res) => {
   const originalLength = cart.items.length;
 
   cart.items = cart.items.filter(
-    (item) => item.product.toString() !== productId
+    (item) => item.product?.toString() !== productId
   );
 
   if (cart.items.length === originalLength) {
@@ -291,6 +302,26 @@ export const removeCartItem = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: "Product removed from cart successfully.",
+    data: { cart: cartData },
+  });
+});
+
+/**
+ * DELETE /api/v1/cart
+ * Customer: clear all items from own cart
+ */
+export const clearCart = asyncHandler(async (req, res) => {
+  const cart = await getOrCreateCart(req.user._id);
+
+  cart.items = [];
+
+  await cart.save();
+
+  const cartData = await buildCartResponse(cart);
+
+  res.status(200).json({
+    success: true,
+    message: "Cart cleared successfully.",
     data: { cart: cartData },
   });
 });

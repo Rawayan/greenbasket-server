@@ -9,6 +9,7 @@ import {
   addCartItem,
   updateCartItem,
   removeCartItem,
+  clearCart,
 } from "../controllers/cart.controller.js";
 
 const router = Router();
@@ -27,5 +28,8 @@ router.patch("/items/:productId", updateCartItem);
 
 // Remove product from cart
 router.delete("/items/:productId", removeCartItem);
+
+// Remove all items from the current customer's cart
+router.delete("/", clearCart);
 
 export default router;

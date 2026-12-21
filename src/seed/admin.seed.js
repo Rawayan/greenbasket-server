@@ -3,9 +3,16 @@ import "dotenv/config";
 
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
+import dns from "node:dns";
 
 import connectDB from "../config/db.js";
 import User from "../models/User.js";
+
+try {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+} catch (error) {
+  console.error("DNS configuration failed:", error.message);
+}
 
 const seedAdmin = async () => {
   const name = process.env.ADMIN_NAME || "GreenBasket Admin";

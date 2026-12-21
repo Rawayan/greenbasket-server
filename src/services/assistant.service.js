@@ -4,6 +4,7 @@ import Product from "../models/Product.js";
 import AppError from "../utils/AppError.js";
 
 const MAX_CATALOGUE_PRODUCTS = 60;
+const AI_REQUEST_TIMEOUT_MS = 30000;
 
 const productFields = [
   "name",
@@ -93,6 +94,7 @@ Provide a helpful response based on the rules and catalogue above.
       config: {
         temperature: 0.5,
         maxOutputTokens: 1500,
+        abortSignal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
       },
     });
 
@@ -112,8 +114,11 @@ Provide a helpful response based on the rules and catalogue above.
     }
 
     console.error("Gemini API error:", {
+      name: error.name,
       message: error.message,
       status: error.status,
+      code: error.code,
+      model: GEMINI_MODEL,
     });
 
     const status = Number(error.status || error.code);
@@ -136,6 +141,13 @@ Provide a helpful response based on the rules and catalogue above.
       throw new AppError(
         "The AI assistant could not process this request.",
         400
+      );
+    }
+
+    if (status === 404) {
+      throw new AppError(
+        "The configured AI model is unavailable. Please contact the administrator.",
+        503
       );
     }
 

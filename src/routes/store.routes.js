@@ -10,6 +10,7 @@ import {
   updateManagerStatus,
   getMyStore,
   updateMyStore,
+  getPublicStores,
 } from "../controllers/store.controller.js";
 
 import {
@@ -24,6 +25,9 @@ import { authenticate } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/authorize.middleware.js";
 
 const router = Router();
+
+// Public read-only store summaries for store filters.
+router.get("/public", getPublicStores);
 
 // All store-management endpoints require authentication.
 router.use(authenticate);

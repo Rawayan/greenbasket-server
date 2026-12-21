@@ -10,11 +10,10 @@ const emailSchema = z
 
 const passwordSchema = z
   .string()
-  .min(8, "Password must contain at least 8 characters.")
+  .min(6, "Password must be at least 6 characters long.")
   .max(72, "Password is too long.")
-  .regex(/[a-z]/, "Password must contain a lowercase letter.")
-  .regex(/[A-Z]/, "Password must contain an uppercase letter.")
-  .regex(/[0-9]/, "Password must contain a number.");
+  .regex(/[a-z]/, "Password must contain at least one lowercase letter.")
+  .regex(/[A-Z]/, "Password must contain at least one uppercase letter.");
 
 const photoUrlSchema = z
   .string()

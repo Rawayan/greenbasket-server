@@ -14,6 +14,8 @@ const ORDER_STATUSES = [
   "pending",
   "confirmed",
   "processing",
+  "ready_for_delivery",
+  "out_for_delivery",
   "shipped",
   "delivered",
   "cancelled",
