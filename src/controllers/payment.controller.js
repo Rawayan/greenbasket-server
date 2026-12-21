@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 import Order from "../models/Order.js";
@@ -39,9 +40,7 @@ export const createCheckoutSession = asyncHandler(
       );
     }
 
-    if (
-      !["pending", "confirmed"].includes(order.status)
-    ) {
+    if (!["pending", "confirmed"].includes(order.status)) {
       throw new AppError(
         "This order is not eligible for payment.",
         400
@@ -71,8 +70,7 @@ export const createCheckoutSession = asyncHandler(
       );
     }
 
-    // Stripe expects amounts in the currency's minor unit.
-    // BDT uses two decimal places.
+    // BDT is a two-decimal currency.
     const amountInMinorUnit = Math.round(amount * 100);
 
     if (amountInMinorUnit <= 0) {
@@ -151,11 +149,13 @@ export const createCheckoutSession = asyncHandler(
 
         success_url:
           `${clientUrl}/payment/success` +
-          "?session_id={CHECKOUT_SESSION_ID}",
+          `?payment_id=${payment._id}` +
+          "&session_id={CHECKOUT_SESSION_ID}",
 
         cancel_url:
           `${clientUrl}/payment/cancel` +
-          `?orderId=${order._id}`,
+          `?orderId=${order._id}` +
+          `&payment_id=${payment._id}`,
       });
 
       payment.gatewaySessionId = session.id;
@@ -210,7 +210,10 @@ export const getPaymentStatus = asyncHandler(
     const payment = await Payment.findOne({
       _id: req.params.paymentId,
       customer: req.user._id,
-    }).populate("order", "orderNumber totalAmount status paymentStatus");
+    }).populate(
+      "order",
+      "orderNumber totalAmount status paymentStatus"
+    );
 
     if (!payment) {
       throw new AppError("Payment not found.", 404);
