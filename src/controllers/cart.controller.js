@@ -1,7 +1,6 @@
 
 import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
-import Store from "../models/Store.js";
 import "../models/Category.js";
 import AppError from "../utils/AppError.js";
 import asyncHandler from "../utils/asyncHandler.js";
@@ -12,8 +11,10 @@ import {
   cartProductIdSchema,
 } from "../validators/cart.validator.js";
 
+// Product is nested inside Cart.items.
+// Therefore, populate must start from "items.product".
 const productPopulate = {
-  path: "product",
+  path: "items.product",
   select:
     "name slug sku price compareAtPrice unit images stock isActive store category",
   populate: [
@@ -41,13 +42,10 @@ const getOrCreateCart = async (userId) => {
 
     return cart;
   } catch (error) {
-    // Handle simultaneous first-time cart creation.
     if (error.code === 11000) {
       const existingCart = await Cart.findOne({ user: userId });
 
-      if (existingCart) {
-        return existingCart;
-      }
+      if (existingCart) return existingCart;
 
       throw error;
     }
@@ -187,7 +185,6 @@ export const addCartItem = asyncHandler(async (req, res) => {
   );
 
   const product = await getActiveProduct(productId);
-
   const cart = await getOrCreateCart(req.user._id);
 
   const existingItem = cart.items.find(
@@ -224,10 +221,7 @@ export const addCartItem = asyncHandler(async (req, res) => {
 
 /**
  * PATCH /api/v1/cart/items/:productId
- * Customer: set an item's quantity
- *
- * Send a smaller quantity to decrease it,
- * or a larger quantity to increase it.
+ * Customer: update item quantity
  */
 export const updateCartItem = asyncHandler(async (req, res) => {
   const productId = validateProductId(req.params.productId);
@@ -308,7 +302,7 @@ export const removeCartItem = asyncHandler(async (req, res) => {
 
 /**
  * DELETE /api/v1/cart
- * Customer: clear all items from own cart
+ * Customer: clear own cart
  */
 export const clearCart = asyncHandler(async (req, res) => {
   const cart = await getOrCreateCart(req.user._id);

@@ -22,10 +22,11 @@ import {
 
 import validate from "../middlewares/validate.middleware.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
+import { uploadProfileAvatar } from "../middlewares/profile-upload.middleware.js";
 
 const router = Router();
 
-router.post("/register", validate(registerSchema), register);
+router.post("/register", uploadProfileAvatar, validate(registerSchema), register);
 
 router.post("/login", validate(loginSchema), login);
 

@@ -6,6 +6,39 @@ import AppError from "../utils/AppError.js";
 const MAX_CATALOGUE_PRODUCTS = 60;
 const AI_REQUEST_TIMEOUT_MS = 30000;
 
+const FALLBACK_MODELS = [
+  "gemini-flash-latest",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
+
+const normalizeModelName = (model) => {
+  if (typeof model !== "string") return "";
+  return model.trim().replace(/^models\//, "");
+};
+
+const getModelCandidates = () => {
+  const configured = normalizeModelName(GEMINI_MODEL);
+  const candidates = [configured, ...FALLBACK_MODELS]
+    .map(normalizeModelName)
+    .filter(Boolean);
+
+  return [...new Set(candidates)];
+};
+
+const isModelUnavailableError = (error) => {
+  const status = Number(error?.status || error?.code);
+  const message = String(error?.message || "").toLowerCase();
+
+  return (
+    status === 404 ||
+    message.includes("not found") ||
+    message.includes("not supported") ||
+    message.includes("unavailable")
+  );
+};
+
 const productFields = [
   "name",
   "description",
@@ -87,75 +120,92 @@ ${message}
 Provide a helpful response based on the rules and catalogue above.
 `;
 
-  try {
-    const response = await client.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
-      config: {
-        temperature: 0.5,
-        maxOutputTokens: 1500,
-        abortSignal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
-      },
-    });
+  const modelCandidates = getModelCandidates();
+  let lastError = null;
 
-    const answer = response.text?.trim();
+  for (const model of modelCandidates) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.5,
+          maxOutputTokens: 1500,
+          abortSignal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
+        },
+      });
 
-    if (!answer) {
+      const answer = response.text?.trim();
+
+      if (!answer) {
+        throw new AppError(
+          "The AI assistant could not generate a response. Please try again.",
+          502
+        );
+      }
+
+      return answer;
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+
+      lastError = { error, model };
+
+      console.error("Gemini API error:", {
+        name: error.name,
+        message: error.message,
+        status: error.status ?? error.code ?? null,
+        code: error.code ?? null,
+        model,
+      });
+
+      if (isModelUnavailableError(error)) {
+        continue;
+      }
+
+      const status = Number(error.status || error.code);
+
+      if (status === 429) {
+        throw new AppError(
+          "AI usage limit reached. Please try again later.",
+          429
+        );
+      }
+
+      if (status === 401 || status === 403) {
+        throw new AppError(
+          "AI service authentication failed. Please contact the administrator.",
+          503
+        );
+      }
+
+      if (status === 400) {
+        throw new AppError(
+          "The AI assistant could not process this request.",
+          400
+        );
+      }
+
       throw new AppError(
-        "The AI assistant could not generate a response. Please try again.",
-        502
-      );
-    }
-
-    return answer;
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-
-    console.error("Gemini API error:", {
-      name: error.name,
-      message: error.message,
-      status: error.status,
-      code: error.code,
-      model: GEMINI_MODEL,
-    });
-
-    const status = Number(error.status || error.code);
-
-    if (status === 429) {
-      throw new AppError(
-        "AI usage limit reached. Please try again later.",
-        429
-      );
-    }
-
-    if (status === 401 || status === 403) {
-      throw new AppError(
-        "AI service authentication failed. Please contact the administrator.",
+        "AI service is temporarily unavailable. Please try again later.",
         503
       );
     }
-
-    if (status === 400) {
-      throw new AppError(
-        "The AI assistant could not process this request.",
-        400
-      );
-    }
-
-    if (status === 404) {
-      throw new AppError(
-        "The configured AI model is unavailable. Please contact the administrator.",
-        503
-      );
-    }
-
-    throw new AppError(
-      "AI service is temporarily unavailable. Please try again later.",
-      503
-    );
   }
+
+  if (lastError) {
+    console.error("Gemini model fallback exhausted:", {
+      attemptedModels: modelCandidates,
+      lastStatus: lastError.error?.status ?? lastError.error?.code ?? null,
+      lastMessage: lastError.error?.message,
+    });
+  }
+
+  throw new AppError(
+    "The configured AI model is unavailable. Please contact the administrator.",
+    503
+  );
 };
 
 export const askGroceryAssistant = async (message) => {

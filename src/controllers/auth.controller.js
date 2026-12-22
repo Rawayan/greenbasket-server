@@ -15,6 +15,7 @@ import {
 } from "../utils/token.js";
 
 import { sendPasswordResetEmail } from "../services/email.service.js";
+import { uploadAvatarToCloudinary } from "../services/user.service.js";
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -91,12 +92,22 @@ export const register = asyncHandler(async (req, res) => {
 
   const isManager = role === "manager";
 
+  let avatar = photoURL || "";
+
+  if (req.file?.buffer) {
+    const uploadResult = await uploadAvatarToCloudinary(
+      req.file.buffer,
+      `${Date.now()}-${Math.round(Math.random() * 1e6)}`
+    );
+    avatar = uploadResult.secure_url;
+  }
+
   const user = await User.create({
     name,
     email,
     passwordHash,
     phone,
-    avatar: photoURL || "",
+    avatar,
     role,
     authProvider: "local",
 

@@ -21,8 +21,8 @@ const getSafeUser = async (userId) => {
   return user;
 };
 
-const uploadAvatarToCloudinary = (buffer, userId) => {
-  if (!isCloudinaryConfigured) {
+export const uploadAvatarToCloudinary = (buffer, userId) => {
+  if (!isCloudinaryConfigured()) {
     throw new AppError(
       "Profile image service is not configured.",
       503

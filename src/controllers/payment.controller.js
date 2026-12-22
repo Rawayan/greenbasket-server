@@ -18,10 +18,7 @@ export const createCheckoutSession = asyncHandler(
     }
 
     if (!process.env.CLIENT_URL) {
-      throw new AppError(
-        "Client URL is not configured.",
-        500
-      );
+      throw new AppError("Client URL is not configured.", 500);
     }
 
     const order = await Order.findOne({
@@ -34,10 +31,7 @@ export const createCheckoutSession = asyncHandler(
     }
 
     if (order.status === "cancelled") {
-      throw new AppError(
-        "Cancelled orders cannot be paid.",
-        400
-      );
+      throw new AppError("Cancelled orders cannot be paid.", 400);
     }
 
     if (!["pending", "confirmed"].includes(order.status)) {
@@ -64,13 +58,10 @@ export const createCheckoutSession = asyncHandler(
     const amount = Number(order.totalAmount);
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      throw new AppError(
-        "Invalid order payment amount.",
-        400
-      );
+      throw new AppError("Invalid order payment amount.", 400);
     }
 
-    // BDT is a two-decimal currency.
+    // BDT uses two decimal places.
     const amountInMinorUnit = Math.round(amount * 100);
 
     if (amountInMinorUnit <= 0) {
@@ -103,15 +94,13 @@ export const createCheckoutSession = asyncHandler(
     });
 
     try {
-      const clientUrl = process.env.CLIENT_URL.replace(
-        /\/$/,
-        ""
-      );
+      const clientUrl = process.env.CLIENT_URL.replace(/\/$/, "");
 
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
 
-        payment_method_types: ["card"],
+        // Payment methods are managed through Stripe Dashboard.
+        // Do not pass the deprecated payment_method_types parameter.
 
         customer_email: req.user.email,
 
@@ -119,16 +108,12 @@ export const createCheckoutSession = asyncHandler(
           {
             price_data: {
               currency,
-
               product_data: {
                 name: `GreenBasket Order ${order.orderNumber}`,
-
                 description: `Grocery order containing ${order.items.length} item(s).`,
               },
-
               unit_amount: amountInMinorUnit,
             },
-
             quantity: 1,
           },
         ],
@@ -167,13 +152,14 @@ export const createCheckoutSession = asyncHandler(
 
       await payment.save();
 
+      // Update the order only after Stripe successfully creates
+      // the Checkout Session.
       order.paymentStatus = "pending";
       await order.save();
 
       res.status(201).json({
         success: true,
         message: "Stripe checkout session created successfully.",
-
         data: {
           paymentId: payment._id,
           orderId: order._id,
@@ -191,11 +177,8 @@ export const createCheckoutSession = asyncHandler(
 
       await payment.save();
 
-      if (order.paymentStatus !== "paid") {
-        order.paymentStatus = "failed";
-        await order.save();
-      }
-
+      // Do not mark the order as failed merely because
+      // Checkout Session creation failed.
       throw error;
     }
   }
