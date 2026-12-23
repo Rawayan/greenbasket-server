@@ -436,7 +436,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   await ensureProductAccess(product, req.user);
 
-  const updates = { ...req.body };
+  const updates = { ...req.validatedBody };
 
   if (updates.categoryId) {
     await ensureActiveCategory(updates.categoryId);

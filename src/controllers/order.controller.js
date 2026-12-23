@@ -57,6 +57,18 @@ const getManagerStore = async (managerId) => {
   return store;
 };
 
+const restoreOrderStock = async (order, session) => {
+  for (const item of order.items) {
+    if (!item.product) continue;
+
+    await Product.updateOne(
+      { _id: item.product },
+      { $inc: { stock: item.quantity } },
+      { session }
+    );
+  }
+};
+
 const ORDER_STATUSES = [
   "pending",
   "confirmed",
@@ -372,17 +384,6 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     req.body
   );
 
-  const store = await getManagerStore(req.user._id);
-
-  const order = await Order.findOne({
-    _id: req.params.orderId,
-    "items.store": store._id,
-  });
-
-  if (!order) {
-    throw new AppError("Order not found for your assigned store.", 404);
-  }
-
   const allowedTransitions = {
     pending: ["confirmed", "cancelled"],
     confirmed: ["processing", "ready_for_delivery", "cancelled"],
@@ -392,37 +393,62 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     shipped: ["delivered"],
   };
 
-  if (status === "cancelled" && order.paymentStatus === "paid") {
-    throw new AppError(
-      "Paid orders cannot be cancelled from the manager panel. Please process a refund flow.",
-      400
-    );
+  const session = await mongoose.startSession();
+
+  let updatedOrderId;
+
+  try {
+    await session.withTransaction(async () => {
+      const store = await getManagerStore(req.user._id);
+
+      const order = await Order.findOne({
+        _id: req.params.orderId,
+        "items.store": store._id,
+      }).session(session);
+
+      if (!order) {
+        throw new AppError("Order not found for your assigned store.", 404);
+      }
+
+      if (status === "cancelled" && order.paymentStatus === "paid") {
+        throw new AppError(
+          "Paid orders cannot be cancelled from the manager panel. Please process a refund flow.",
+          400
+        );
+      }
+
+      if (!allowedTransitions[order.status]?.includes(status)) {
+        throw new AppError(
+          `Cannot change order status from ${order.status} to ${status}.`,
+          400
+        );
+      }
+
+      if (status === "cancelled") {
+        await restoreOrderStock(order, session);
+
+        order.cancelledAt = new Date();
+        if (!order.cancellationReason) {
+          order.cancellationReason = "Cancelled by store manager.";
+        }
+      }
+
+      order.status = status;
+
+      if (status === "delivered") {
+        order.deliveredAt = new Date();
+      }
+
+      await order.save({ session });
+
+      updatedOrderId = order._id;
+    });
+  } finally {
+    await session.endSession();
   }
-
-  if (!allowedTransitions[order.status]?.includes(status)) {
-    throw new AppError(
-      `Cannot change order status from ${order.status} to ${status}.`,
-      400
-    );
-  }
-
-  order.status = status;
-
-  if (status === "delivered") {
-    order.deliveredAt = new Date();
-  }
-
-  if (status === "cancelled") {
-    order.cancelledAt = new Date();
-    if (!order.cancellationReason) {
-      order.cancellationReason = "Cancelled by store manager.";
-    }
-  }
-
-  await order.save();
 
   const populatedOrder = await populatedOrderQuery(
-    Order.findById(order._id)
+    Order.findById(updatedOrderId)
   );
 
   res.status(200).json({
@@ -475,15 +501,7 @@ export const cancelOrder = asyncHandler(async (req, res) => {
         );
       }
 
-      for (const item of order.items) {
-        if (!item.product) continue;
-
-        await Product.updateOne(
-          { _id: item.product },
-          { $inc: { stock: item.quantity } },
-          { session }
-        );
-      }
+      await restoreOrderStock(order, session);
 
       order.status = "cancelled";
       order.cancellationReason = reason;
