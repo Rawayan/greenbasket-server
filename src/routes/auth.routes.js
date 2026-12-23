@@ -23,23 +23,32 @@ import {
 import validate from "../middlewares/validate.middleware.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { uploadProfileAvatar } from "../middlewares/profile-upload.middleware.js";
+import { authLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const router = Router();
 
-router.post("/register", uploadProfileAvatar, validate(registerSchema), register);
+router.post(
+  "/register",
+  authLimiter,
+  uploadProfileAvatar,
+  validate(registerSchema),
+  register
+);
 
-router.post("/login", validate(loginSchema), login);
+router.post("/login", authLimiter, validate(loginSchema), login);
 
-router.post("/google", validate(googleLoginSchema), googleLogin);
+router.post("/google", authLimiter, validate(googleLoginSchema), googleLogin);
 
 router.post(
   "/forgot-password",
+  authLimiter,
   validate(forgotPasswordSchema),
   forgotPassword
 );
 
 router.post(
   "/reset-password",
+  authLimiter,
   validate(resetPasswordSchema),
   resetPassword
 );
